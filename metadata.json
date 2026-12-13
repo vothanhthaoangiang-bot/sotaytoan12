@@ -1,0 +1,6 @@
+{
+  "name": "Sổ Tay Toán 12",
+  "description": "Sổ tay học tập và ôn thi Toán lớp 12 chạy độc lập: học lý thuyết từ file .docx, ghi chú cá nhân và luyện thi trắc nghiệm có lời giải.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
