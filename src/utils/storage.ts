@@ -8,6 +8,8 @@ import {
   Lesson,
   QuizAttemptSummary,
   QuizQuestion,
+  StudentProfile,
+  VisitStats,
 } from '../types/notebook';
 
 const DB_NAME = 'sotay_toan12_db';
@@ -31,6 +33,9 @@ export interface NotebookState {
   questions: QuizQuestion[];
   wrongQuestionIds: string[];
   attempts: QuizAttemptSummary[];
+  students: StudentProfile[];
+  activeStudentId: string | null;
+  visitStats: VisitStats;
   bundleStamp?: number;
   dataVersion?: number;
 }
@@ -64,6 +69,12 @@ export function getDefaultState(): NotebookState {
     questions: STARTER_QUESTIONS,
     wrongQuestionIds: [],
     attempts: [],
+    students: [],
+    activeStudentId: null,
+    visitStats: {
+      totalVisits: 0,
+      lastVisitAt: 0,
+    },
     dataVersion: CURRENT_DATA_VERSION,
   };
 }
@@ -143,6 +154,13 @@ function normalizeLoadedState(
     questions,
     wrongQuestionIds,
     attempts: Array.isArray(data.attempts) ? data.attempts : [],
+    students: Array.isArray(data.students) ? data.students : [],
+    activeStudentId:
+      typeof data.activeStudentId === 'string' ? data.activeStudentId : null,
+    visitStats:
+      data.visitStats && typeof data.visitStats.totalVisits === 'number'
+        ? data.visitStats
+        : {totalVisits: 0, lastVisitAt: 0},
     bundleStamp: data.bundleStamp,
     dataVersion: CURRENT_DATA_VERSION,
   };

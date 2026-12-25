@@ -14,7 +14,14 @@ import {
   OptionKey,
   QuizAttemptSummary,
   QuizQuestion,
+  StudentProfile,
+  VisitStats,
 } from '../types/notebook';
+import {
+  buildBalancedQuizSession,
+  getAnswerDistribution,
+  OPTION_KEYS,
+} from '../utils/quizShuffle';
 import {MathHtml} from './MathHtml';
 
 interface QuizWorkspaceProps {
@@ -22,7 +29,11 @@ interface QuizWorkspaceProps {
   questions: QuizQuestion[];
   wrongQuestionIds: string[];
   attempts: QuizAttemptSummary[];
+  activeStudent: StudentProfile | null;
+  students: StudentProfile[];
+  visitStats: VisitStats;
   initialChapterFilter?: string;
+  onOpenAccount: () => void;
   onRecordAttempt: (
     summary: QuizAttemptSummary,
     newlyWrongIds: string[],
@@ -32,17 +43,6 @@ interface QuizWorkspaceProps {
 
 type QuizStage = 'setup' | 'active' | 'result';
 type QuizMode = 'practice' | 'exam';
-
-const OPTION_KEYS: OptionKey[] = ['A', 'B', 'C', 'D'];
-
-function shuffleArray<T>(items: T[]): T[] {
-  const copy = [...items];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
 
 function formatDuration(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -55,17 +55,23 @@ export function QuizWorkspace({
   questions,
   wrongQuestionIds,
   attempts,
+  activeStudent,
+  students,
+  visitStats,
   initialChapterFilter,
+  onOpenAccount,
   onRecordAttempt,
 }: QuizWorkspaceProps) {
   const [stage, setStage] = useState<QuizStage>('setup');
   const [mode, setMode] = useState<QuizMode>('practice');
+  const [attemptScope, setAttemptScope] = useState<'all' | 'mine'>('all');
   const [chapterFilter, setChapterFilter] = useState<string>(
     initialChapterFilter || 'all',
   );
   const [questionLimit, setQuestionLimit] = useState<number>(10);
   const [examMinutes, setExamMinutes] = useState<number>(15);
   const [shuffleQuestions, setShuffleQuestions] = useState<boolean>(true);
+  const [shuffleOptions, setShuffleOptions] = useState<boolean>(true);
 
   // Active session state
   const [sessionQuestions, setSessionQuestions] = useState<QuizQuestion[]>([]);
@@ -135,6 +141,9 @@ export function QuizWorkspace({
       scoreTen,
       durationSeconds: durationSec,
       completedAt: Date.now(),
+      studentId: activeStudent?.id,
+      studentName: activeStudent?.name,
+      studentClass: activeStudent?.className,
     };
 
     setLastSummary(summary);
@@ -166,9 +175,11 @@ export function QuizWorkspace({
     const base = overridePool ?? availablePool;
     if (base.length === 0) return;
 
-    const prepared = shuffleQuestions ? shuffleArray(base) : [...base];
-    const sliced =
-      questionLimit === 0 ? prepared : prepared.slice(0, Math.min(questionLimit, prepared.length));
+    const sliced = buildBalancedQuizSession(base, {
+      limit: overridePool ? 0 : questionLimit,
+      shuffleQuestions,
+      shuffleOptions,
+    });
 
     setSessionQuestions(sliced);
     setCurrentIdx(0);
@@ -209,6 +220,24 @@ export function QuizWorkspace({
               <p className="text-sm text-[#475569] mt-1">
                 Chọn chế độ luyện tập từng câu có lời giải hoặc làm bài kiểm tra tính giờ thang điểm 10.
               </p>
+              <div className="mt-3 px-3.5 py-2.5 bg-[#F4F7FB] border border-[#DCE4EE] rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-[#0F172A]">
+                  {activeStudent ? (
+                    <>
+                      Đang lưu bài cho: <strong>{activeStudent.name}</strong> ({activeStudent.className})
+                    </>
+                  ) : (
+                    'Chưa đăng nhập — bài làm sẽ lưu dưới dạng Khách.'
+                  )}
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenAccount}
+                  className="font-medium text-[#1D4ED8] hover:underline"
+                >
+                  {activeStudent ? 'Đổi học sinh' : 'Đăng nhập ngay'}
+                </button>
+              </div>
             </div>
 
             {/* Mode selector */}
@@ -335,18 +364,33 @@ export function QuizWorkspace({
 
             {/* Shuffle toggle + Start CTA */}
             <div className="pt-4 border-t border-[#DCE4EE] flex flex-wrap items-center justify-between gap-4">
-              <button
-                type="button"
-                onClick={() => setShuffleQuestions((prev) => !prev)}
-                className={`inline-flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-lg border transition-colors ${
-                  shuffleQuestions
-                    ? 'bg-[#0F172A] border-[#0F172A] text-white'
-                    : 'bg-white border-[#DCE4EE] text-[#0F172A] hover:bg-[#F4F7FB]'
-                }`}
-              >
-                <Shuffle className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{shuffleQuestions ? 'Đang bật: Trộn câu hỏi' : 'Giữ nguyên thứ tự'}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShuffleQuestions((prev) => !prev)}
+                  className={`inline-flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-lg border transition-colors ${
+                    shuffleQuestions
+                      ? 'bg-[#0F172A] border-[#0F172A] text-white'
+                      : 'bg-white border-[#DCE4EE] text-[#0F172A] hover:bg-[#F4F7FB]'
+                  }`}
+                >
+                  <Shuffle className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{shuffleQuestions ? 'Đang bật: Trộn câu hỏi' : 'Giữ nguyên thứ tự câu'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShuffleOptions((prev) => !prev)}
+                  className={`inline-flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-lg border transition-colors ${
+                    shuffleOptions
+                      ? 'bg-[#0F172A] border-[#0F172A] text-white'
+                      : 'bg-white border-[#DCE4EE] text-[#0F172A] hover:bg-[#F4F7FB]'
+                  }`}
+                >
+                  <Shuffle className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{shuffleOptions ? 'Đang bật: Trộn đều đáp án A–D' : 'Giữ nguyên đáp án'}</span>
+                </button>
+              </div>
 
               <button
                 type="button"
@@ -396,40 +440,117 @@ export function QuizWorkspace({
               </div>
             </div>
 
+            {/* Local access & student stats */}
+            <div className="bg-white border border-[#DCE4EE] rounded-xl p-6 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-semibold text-[#0F172A]">
+                  Thống kê trên thiết bị này
+                </h2>
+                <button
+                  type="button"
+                  onClick={onOpenAccount}
+                  className="text-xs font-medium text-[#1D4ED8] hover:underline"
+                >
+                  Xem danh sách
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-3 bg-[#F4F7FB] border border-[#DCE4EE] rounded-lg p-3 text-center">
+                <div>
+                  <p className="text-lg font-bold text-[#1D4ED8] tabular-nums">
+                    {visitStats.totalVisits}
+                  </p>
+                  <p className="text-xs text-[#475569]">Lượt truy cập</p>
+                </div>
+                <div className="border-x border-[#DCE4EE]">
+                  <p className="text-lg font-bold text-[#0F172A] tabular-nums">
+                    {students.length}
+                  </p>
+                  <p className="text-xs text-[#475569]">Học sinh</p>
+                </div>
+                <div>
+                  <p className="text-lg font-bold text-[#0F172A] tabular-nums">
+                    {attempts.length}
+                  </p>
+                  <p className="text-xs text-[#475569]">Lượt làm bài</p>
+                </div>
+              </div>
+            </div>
+
             {/* Recent Attempts */}
             <div className="bg-white border border-[#DCE4EE] rounded-xl p-6 space-y-3">
-              <h2 className="text-base font-semibold text-[#0F172A]">
-                Lịch sử luyện tập gần đây
-              </h2>
-              {attempts.length === 0 ? (
-                <p className="text-sm text-[#475569]">
-                  Chưa có lượt làm bài nào. Điểm số các lần ôn tập sẽ lưu tự động tại đây.
-                </p>
-              ) : (
-                <div className="divide-y divide-[#DCE4EE]">
-                  {attempts.slice(0, 5).map((att) => (
-                    <div
-                      key={att.id}
-                      className="py-2.5 flex items-center justify-between gap-4 text-sm"
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-semibold text-[#0F172A]">
+                  Lịch sử làm bài gần đây
+                </h2>
+                {activeStudent && (
+                  <div className="inline-flex p-0.5 bg-[#F4F7FB] rounded-md text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setAttemptScope('mine')}
+                      className={`px-2 py-1 rounded transition-colors ${
+                        attemptScope === 'mine'
+                          ? 'bg-white text-[#1D4ED8] font-medium shadow-xs'
+                          : 'text-[#475569]'
+                      }`}
                     >
-                      <div className="min-w-0">
-                        <p className="font-medium text-[#0F172A] truncate">
-                          {att.chapterLabel}
-                        </p>
-                        <p className="text-xs text-[#475569]">
-                          {att.mode === 'exam' ? 'Kiểm tra' : 'Ôn tập'} ·{' '}
-                          <span className="tabular-nums">
-                            {att.correctCount}/{att.totalQuestions} câu đúng
-                          </span>
-                        </p>
+                      Của tôi
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAttemptScope('all')}
+                      className={`px-2 py-1 rounded transition-colors ${
+                        attemptScope === 'all'
+                          ? 'bg-white text-[#1D4ED8] font-medium shadow-xs'
+                          : 'text-[#475569]'
+                      }`}
+                    >
+                      Tất cả
+                    </button>
+                  </div>
+                )}
+              </div>
+              {(() => {
+                const visibleAttempts =
+                  activeStudent && attemptScope === 'mine'
+                    ? attempts.filter((a) => a.studentId === activeStudent.id)
+                    : attempts;
+                if (visibleAttempts.length === 0) {
+                  return (
+                    <p className="text-sm text-[#475569]">
+                      Chưa có lượt làm bài nào. Điểm số các lần ôn tập sẽ lưu tự động tại đây.
+                    </p>
+                  );
+                }
+                return (
+                  <div className="divide-y divide-[#DCE4EE]">
+                    {visibleAttempts.slice(0, 8).map((att) => (
+                      <div
+                        key={att.id}
+                        className="py-2.5 flex items-center justify-between gap-4 text-sm"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-medium text-[#0F172A] truncate">
+                            {att.chapterLabel}
+                          </p>
+                          <p className="text-xs text-[#475569]">
+                            {att.studentName
+                              ? `${att.studentName}${att.studentClass ? ` (${att.studentClass})` : ''}`
+                              : 'Khách'}
+                            {' · '}
+                            {att.mode === 'exam' ? 'Kiểm tra' : 'Ôn tập'} ·{' '}
+                            <span className="tabular-nums">
+                              {att.correctCount}/{att.totalQuestions} câu đúng
+                            </span>
+                          </p>
+                        </div>
+                        <span className="font-mono-tabular text-sm font-semibold text-[#1D4ED8] shrink-0">
+                          {att.scoreTen.toFixed(1)} đ
+                        </span>
                       </div>
-                      <span className="font-mono-tabular text-sm font-semibold text-[#1D4ED8] shrink-0">
-                        {att.scoreTen.toFixed(1)} đ
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
+                    ))}
+                  </div>
+                );
+              })()}
             </div>
           </aside>
         </div>
@@ -702,6 +823,7 @@ export function QuizWorkspace({
 
   // --- STAGE 3: RESULT & FULL REVIEW ---
   const wrongInAttempt = sessionQuestions.filter((q) => answers[q.id] !== q.correctOption);
+  const answerDistribution = getAnswerDistribution(sessionQuestions);
 
   return (
     <div className="max-w-[1100px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 space-y-6">
@@ -759,6 +881,13 @@ export function QuizWorkspace({
               </div>
             </div>
           </div>
+
+          <p className="text-xs text-[#475569] tabular-nums">
+            Phân bổ đáp án đúng của đề: <strong className="text-[#0F172A]">A: {answerDistribution.A}</strong> ·{' '}
+            <strong className="text-[#0F172A]">B: {answerDistribution.B}</strong> ·{' '}
+            <strong className="text-[#0F172A]">C: {answerDistribution.C}</strong> ·{' '}
+            <strong className="text-[#0F172A]">D: {answerDistribution.D}</strong>
+          </p>
         </div>
       )}
 

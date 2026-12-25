@@ -1,6 +1,7 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {DocxImportModal} from './components/DocxImportModal';
 import {QuizWorkspace} from './components/QuizWorkspace';
+import {StudentAccountModal} from './components/StudentAccountModal';
 import {StudyWorkspace} from './components/StudyWorkspace';
 import {TopNav} from './components/TopNav';
 import {
@@ -8,6 +9,7 @@ import {
   Chapter,
   Lesson,
   QuizAttemptSummary,
+  StudentProfile,
 } from './types/notebook';
 import {
   getDefaultState,
@@ -15,6 +17,8 @@ import {
   NotebookState,
   saveNotebookState,
 } from './utils/storage';
+
+const VISIT_SESSION_KEY = 'sotay_toan12_visit_counted_v1';
 
 export default function App() {
   const [state, setState] = useState<NotebookState>(getDefaultState);
@@ -31,15 +35,39 @@ export default function App() {
   // Modals
   const [docxModalOpen, setDocxModalOpen] = useState(false);
   const [docxModalChapterId, setDocxModalChapterId] = useState<string>('');
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
 
-  // Load persisted IndexedDB / localStorage state on mount
+  // Load persisted IndexedDB / localStorage state on mount & count 1 visit per session
   useEffect(() => {
     let active = true;
     void loadNotebookState().then((loaded) => {
       if (!active) return;
-      setState(loaded);
-      if (loaded.lessons.length > 0) {
-        setSelectedLessonId(loaded.lessons[0].id);
+
+      let nextState = loaded;
+      try {
+        if (!window.sessionStorage.getItem(VISIT_SESSION_KEY)) {
+          window.sessionStorage.setItem(VISIT_SESSION_KEY, '1');
+          nextState = {
+            ...loaded,
+            visitStats: {
+              totalVisits: (loaded.visitStats?.totalVisits ?? 0) + 1,
+              lastVisitAt: Date.now(),
+            },
+          };
+        }
+      } catch {
+        nextState = {
+          ...loaded,
+          visitStats: {
+            totalVisits: (loaded.visitStats?.totalVisits ?? 0) + 1,
+            lastVisitAt: Date.now(),
+          },
+        };
+      }
+
+      setState(nextState);
+      if (nextState.lessons.length > 0) {
+        setSelectedLessonId(nextState.lessons[0].id);
       }
       setIsLoaded(true);
     });
@@ -53,6 +81,69 @@ export default function App() {
     if (!isLoaded) return;
     void saveNotebookState(state);
   }, [state, isLoaded]);
+
+  const activeStudent = useMemo<StudentProfile | null>(() => {
+    if (!state.activeStudentId) return null;
+    return state.students.find((s) => s.id === state.activeStudentId) ?? null;
+  }, [state.students, state.activeStudentId]);
+
+  const handleLoginStudent = (name: string, className: string) => {
+    const now = Date.now();
+    const normName = name.trim().toLowerCase();
+    const normClass = className.trim().toLowerCase();
+
+    setState((prev) => {
+      const existing = prev.students.find(
+        (s) =>
+          s.name.trim().toLowerCase() === normName &&
+          s.className.trim().toLowerCase() === normClass,
+      );
+      if (existing) {
+        return {
+          ...prev,
+          activeStudentId: existing.id,
+          students: prev.students.map((s) =>
+            s.id === existing.id
+              ? {...s, loginCount: s.loginCount + 1, lastLoginAt: now}
+              : s,
+          ),
+        };
+      }
+      const created: StudentProfile = {
+        id: `st-${now}-${Math.random().toString(36).slice(2, 6)}`,
+        name: name.trim(),
+        className: className.trim(),
+        loginCount: 1,
+        createdAt: now,
+        lastLoginAt: now,
+      };
+      return {
+        ...prev,
+        activeStudentId: created.id,
+        students: [created, ...prev.students],
+      };
+    });
+  };
+
+  const handleSwitchStudent = (studentId: string) => {
+    const now = Date.now();
+    setState((prev) => ({
+      ...prev,
+      activeStudentId: studentId,
+      students: prev.students.map((s) =>
+        s.id === studentId
+          ? {...s, loginCount: s.loginCount + 1, lastLoginAt: now}
+          : s,
+      ),
+    }));
+  };
+
+  const handleLogoutStudent = () => {
+    setState((prev) => ({
+      ...prev,
+      activeStudentId: null,
+    }));
+  };
 
   const handleOpenDocxImport = (defaultChapterId?: string) => {
     setDocxModalChapterId(defaultChapterId || state.chapters[0]?.id || '');
@@ -115,7 +206,7 @@ export default function App() {
       return {
         ...prev,
         wrongQuestionIds: Array.from(wrongSet),
-        attempts: [summary, ...prev.attempts].slice(0, 30),
+        attempts: [summary, ...prev.attempts].slice(0, 200),
       };
     });
   };
@@ -124,11 +215,13 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-[#F4F7FB] text-[#0F172A]">
       <TopNav
         activeView={activeView}
+        activeStudent={activeStudent}
         onSelectView={(view) => {
           if (view !== 'quiz') setQuizChapterFilter(undefined);
           setActiveView(view);
         }}
         onOpenDocxImport={() => handleOpenDocxImport()}
+        onOpenAccount={() => setAccountModalOpen(true)}
       />
 
       <main className="flex-1">
@@ -154,7 +247,11 @@ export default function App() {
             questions={state.questions}
             wrongQuestionIds={state.wrongQuestionIds}
             attempts={state.attempts}
+            activeStudent={activeStudent}
+            students={state.students}
+            visitStats={state.visitStats}
             initialChapterFilter={quizChapterFilter}
+            onOpenAccount={() => setAccountModalOpen(true)}
             onRecordAttempt={handleRecordAttempt}
           />
         )}
@@ -172,6 +269,18 @@ export default function App() {
         defaultChapterId={docxModalChapterId}
         onClose={() => setDocxModalOpen(false)}
         onSaveLessons={handleSaveLessons}
+      />
+
+      <StudentAccountModal
+        isOpen={accountModalOpen}
+        students={state.students}
+        activeStudent={activeStudent}
+        attempts={state.attempts}
+        visitStats={state.visitStats}
+        onClose={() => setAccountModalOpen(false)}
+        onLogin={handleLoginStudent}
+        onSwitchStudent={handleSwitchStudent}
+        onLogout={handleLogoutStudent}
       />
     </div>
   );

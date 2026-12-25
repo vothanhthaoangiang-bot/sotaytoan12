@@ -36,6 +36,20 @@ export interface QuizQuestion {
   createdAt: number;
 }
 
+export interface StudentProfile {
+  id: string;
+  name: string;
+  className: string;
+  loginCount: number;
+  createdAt: number;
+  lastLoginAt: number;
+}
+
+export interface VisitStats {
+  totalVisits: number;
+  lastVisitAt: number;
+}
+
 export interface QuizAttemptSummary {
   id: string;
   mode: 'practice' | 'exam';
@@ -45,6 +59,9 @@ export interface QuizAttemptSummary {
   scoreTen: number;
   durationSeconds: number;
   completedAt: number;
+  studentId?: string;
+  studentName?: string;
+  studentClass?: string;
 }
 
 export interface NotebookBundle {
@@ -55,6 +72,9 @@ export interface NotebookBundle {
   questions: QuizQuestion[];
   wrongQuestionIds: string[];
   attempts: QuizAttemptSummary[];
+  students?: StudentProfile[];
+  activeStudentId?: string | null;
+  visitStats?: VisitStats;
 }
 
 export type AppView = 'study' | 'quiz';
