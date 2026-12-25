@@ -16,7 +16,7 @@ const STORE_NAME = 'notebook_state';
 const STATE_KEY = 'main_bundle';
 const LS_FALLBACK_KEY = 'sotay_toan12_fallback_v1';
 
-export const CURRENT_DATA_VERSION = 2;
+export const CURRENT_DATA_VERSION = 6;
 
 const LEGACY_CHAPTER_MAP: Record<string, string> = {
   'ch-1-ham-so': 'ch-1',
@@ -105,10 +105,25 @@ function normalizeLoadedState(
     );
     chapters = [...STARTER_CHAPTERS, ...customChapters];
 
-    lessons = lessons.map((ls) => ({
-      ...ls,
-      chapterId: LEGACY_CHAPTER_MAP[ls.chapterId] ?? ls.chapterId,
-    }));
+    const starterLessonMap = new Map(STARTER_LESSONS.map((s) => [s.id, s]));
+    const existingLessonMap = new Map(lessons.map((ls) => [ls.id, ls]));
+    const updatedStarterLessons = STARTER_LESSONS.map((fresh) => {
+      const existing = existingLessonMap.get(fresh.id);
+      if (!existing) return fresh;
+      return {
+        ...existing,
+        chapterId: fresh.chapterId,
+        contentHtml: fresh.contentHtml,
+        title: fresh.title,
+      };
+    });
+    const customLessons = lessons
+      .filter((ls) => !starterLessonMap.has(ls.id))
+      .map((ls) => ({
+        ...ls,
+        chapterId: LEGACY_CHAPTER_MAP[ls.chapterId] ?? ls.chapterId,
+      }));
+    lessons = [...updatedStarterLessons, ...customLessons];
 
     const customQuestions = questions
       .filter((q) => !q.id.startsWith('q-'))
